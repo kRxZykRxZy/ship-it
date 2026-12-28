@@ -125,6 +125,7 @@ async function main() {
   }
 
   const providers = createProviders(config);
+  providers.runtime.startReaper();
   const deps: AppDeps = { config, db: providers.db, providers };
   const app = createApp(deps, async (req) => {
     // Non-API request handled by frontend below; this path only triggers for
@@ -151,7 +152,7 @@ async function main() {
 
   const server = http.createServer(async (req, res) => {
     const url = req.url || '/';
-    const isApi = url === '/api' || url.startsWith('/api/');
+    const isApi = url === '/api' || url.startsWith('/api/') || url === '/mcp' || url.startsWith('/mcp/') || url.startsWith('/app/');
     try {
       if (isApi) {
         const fetchReq = toFetchRequest(req, config.appUrl);
@@ -206,7 +207,8 @@ async function main() {
 
   const shutdown = async () => {
     vite?.close().catch(() => {});
-    providers.db.close().catch(() => {});
+    await providers.runtime.close().catch(() => {});
+    await providers.db.close().catch(() => {});
     process.exit(0);
   };
   process.on('SIGINT', shutdown);
