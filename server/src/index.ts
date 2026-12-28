@@ -184,6 +184,23 @@ async function main() {
     console.log(`  Preview origin: ${config.previewOrigin}\n`);
   });
 
+  // Preview: a second origin served by the same process. No Ship It cookies
+  // or tokens; in Phase 2 it hosts the sandboxed iframe + worker.
+  if (config.nodeEnv === 'development') {
+    const url = new URL(config.previewOrigin);
+    const previewServer = http.createServer((_req, res) => {
+      res.writeHead(200, {
+        'content-type': 'text/html; charset=utf-8',
+        'x-content-type-options': 'nosniff',
+        'cache-control': 'no-store',
+      });
+      res.end(previewIndexHtml());
+    });
+    previewServer.listen(Number(url.port) || 3001, () => {
+      console.log(`  Preview origin serving at ${config.previewOrigin} (same process)`);
+    });
+  }
+
   const shutdown = async () => {
     vite?.close().catch(() => {});
     providers.db.close().catch(() => {});
@@ -197,3 +214,10 @@ main().catch((e) => {
   console.error(e);
   process.exit(1);
 });
+
+function previewIndexHtml(): string {
+  return `<!doctype html><html><head><meta charset="utf-8"><title>Live preview</title>
+<style>body{font-family:system-ui;display:grid;place-items:center;min-height:100vh;margin:0;background:#0b1220;color:#cbd5e1}
+.box{text-align:center}p{color:#7c8aa5;max-width:30ch}</style></head>
+<body><div class="box"><h1>Live preview</h1><p>Built in the browser on a separate origin — no Ship It cookies or tokens.</p></div></body></html>`;
+}

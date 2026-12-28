@@ -98,6 +98,13 @@ describe('mock-mode auth', () => {
     expect(res.status).toBe(404);
     expect((await res.json()).error.code).toBe('NOT_FOUND');
   });
+
+  it('sends unknown non-API paths to the SPA (index.html)', async () => {
+    // createApp delegates unknown non-API paths to the frontend handler.
+    const res = await app.request('/some/spa/route');
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe('index');
+  });
 });
 
 describe('projects', () => {

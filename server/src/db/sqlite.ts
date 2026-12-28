@@ -370,7 +370,7 @@ export class SqliteDatabase implements Database {
   // ----- usage -----
   async getUsage(userId: string, month: string): Promise<UsageRow> {
     const r = this.db.prepare('SELECT * FROM usage WHERE user_id=? AND month=?').get(userId, month);
-    if (r) return row<UsageRow>(r);
+    if (r) return mapUsage(r);
     const ts = now();
     this.db
       .prepare('INSERT INTO usage (id,user_id,month,credits_used,platform_tokens,updated_at) VALUES (?,?,?,?,?,?)')
@@ -498,5 +498,17 @@ function mapMessage(r: unknown): MessageRow {
     content: String(x.content),
     tokens: Number(x.tokens),
     createdAt: String(x.created_at),
+  };
+}
+
+function mapUsage(r: unknown): UsageRow {
+  const x = r as Record<string, unknown>;
+  return {
+    id: String(x.id),
+    userId: String(x.user_id),
+    month: String(x.month),
+    creditsUsed: Number(x.credits_used),
+    platformTokens: Number(x.platform_tokens),
+    updatedAt: String(x.updated_at),
   };
 }

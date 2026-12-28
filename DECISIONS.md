@@ -55,6 +55,15 @@ phase. Everything here is a deliberate, reversible choice.
   `tsconfig` build and are run only by Vitest, so `npm run build` stays clean.
 - **Layout uses `<Outlet/>`** (react-router) rather than `children` for the
   shell route so the typechecker and router agree.
+- **Dev preview second‑origin**: `npm run dev` opens a second `http` listener on
+  `PREVIEW_ORIGIN` (same process) serving a placeholder preview page that carries
+  no Ship It cookies/tokens. Production serves `/preview.html` from the same
+  process. Real preview (esbuild‑wasm worker + sandboxed iframe) lands in Phase 2.
+- **Phase‑1 test coverage**: Vitest suite now covers shared credit math, AES‑GCM
+  crypto round‑trip, SQLite CRUD (users/connections/usage/delete), and app smoke
+  tests asserting unknown `/api/*` → 404 JSON, unknown non‑API → index.html,
+  CSRF, plan limits and production mock‑provider refusal (verified via a live
+  `npm run dev` run and a `NODE_ENV=production` start).
 
 ## Not done yet (future phases)
 - GitHub App (Phase 3), Cloudflare/Netlify/Render adapters (Phase 4), Supabase
