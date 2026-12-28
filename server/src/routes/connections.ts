@@ -9,7 +9,7 @@ import { assertSafeHttpOrigin } from '../lib/ssrf.js';
 import type { Providers } from '../providers/registry.js';
 
 const aiConnectSchema = z.object({
-  baseUrl: z.string().url(),
+  baseUrl: z.url(),
   apiKey: z.string().min(1),
   model: z.string().min(1),
 });

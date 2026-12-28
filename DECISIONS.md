@@ -65,21 +65,23 @@ phase. Everything here is a deliberate, reversible choice.
   CSRF, plan limits and production mock‑provider refusal (verified via a live
   `npm run dev` run and a `NODE_ENV=production` start).
 
-## Dependency / security note (Phase 1)
+## Dependency / security note (Phase 1, updated after triage)
 
 - Upgraded `react-router-dom` to the patched **v7** line (open-redirect/ReDoS
   advisories). Our routing uses the stable `Routes/Route/Outlet/Link/NavLink`
   APIs, so the client still typechecks and builds.
+- Upgraded **`zod` to v4.6.7** (memory-exhaustion advisory). Only fallout was
+  `z.string().url()` → `z.url()` in `routes/connections.ts`. Typecheck + 27
+  tests green.
 - Verified `npm audit`. Remaining findings are **dev/test‑only** or on inputs we
   bound strictly, and are tracked here so they don't slip:
-  - `vitest`/`@vitest/mocker`/`tinypool` (test runner only, never shipped): a
-    fix requires the breaking `vitest@5`; upgrade once CI is in place.
+  - `vitest`/`@vitest/mocker`/`tinypool` (test runner only, never shipped). The
+    fix (`vitest@5`) requires `vite@>=6`, a cascading breaking change; reverted
+    to `vitest@2` and deferred. Residual risk is confined to our own test
+    execution (no untrusted worker options).
   - `vite`/`esbuild` dev‑server advisory (moderate): our dev server binds to
-    localhost and production serves pre‑built static assets, so it is not
-    reachable externally. Upgrade path: `vite@8` (breaking).
-  - `zod@3` DoS advisory (high): applies to oversized constrained collections;
-    we validate small, bounded payloads. Fix requires `zod@4` which removes
-    `z.string().url()`; we use that, so we stay on v3 and bound input sizes.
+    localhost; production serves pre‑built static assets. Upgrade path:
+    `vite@8` (breaking), deferred.
 - Removed the unused `@hono/node-server` dependency.
 
 ## Not done yet (future phases)
