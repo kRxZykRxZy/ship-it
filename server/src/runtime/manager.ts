@@ -17,7 +17,7 @@ const defaultFiles=():ProjectFile[]=>{
     "http.createServer((req,res)=>{let p=decodeURIComponent((req.url||'/').split('?')[0]);if(p==='/'||p.endsWith('/'))p+='index.html';const file=path.resolve(root,'.'+p);if(!file.startsWith(root+path.sep)){res.writeHead(403).end('Forbidden');return;}fs.readFile(file,(err,data)=>{if(err){res.writeHead(404).end('Not found');return;}res.writeHead(200,{'content-type':types[path.extname(file)]||'application/octet-stream','x-content-type-options':'nosniff'}).end(data);});}).listen(Number(process.env.PORT)||3000,'0.0.0.0');"
   ].join('\n');
   return [
-    {path:'package.json',content:JSON.stringify({name:'ship-it-app',version:'1.0.0',private:true,scripts:{start:'node server.js',build:"node -e \\"console.log('Build completed')\\""}},null,2)},
+    {path:'package.json',content:JSON.stringify({name:'ship-it-app',version:'1.0.0',private:true,scripts:{start:'node server.js',build:'echo build completed'}},null,2)},
     {path:'server.js',content:serverJs},
     {path:'public/index.html',content:'<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Your Ship It app</title><style>body{font:16px system-ui;background:#0b1020;color:#edf2ff;display:grid;min-height:100vh;place-items:center;margin:0}.card{max-width:620px;padding:40px;border:1px solid #28324b;border-radius:18px;background:#111a2e}h1{font-size:2rem;margin-top:0}p{color:#a9b6d0}</style></head><body><main class="card"><h1>Your app is running 🚀</h1><p>This starter app is running in an ephemeral Ship It runtime. Edit your source files and rebuild to replace this page.</p></main></body></html>'}
   ];
@@ -25,7 +25,7 @@ const defaultFiles=():ProjectFile[]=>{
 const tenantCgroup=(projectId:string)=>'/sys/fs/cgroup/shipit-tenants/'+projectId.replace(/[^a-zA-Z0-9_-]/g,'');
 const prepareTenantCgroup=(projectId:string)=>{
   const group=tenantCgroup(projectId);
-  return "set -eu; test -f /sys/fs/cgroup/cgroup.controllers; controllers=$(cat /sys/fs/cgroup/cgroup.controllers); echo \\"$controllers\\" | grep -qw cpu; echo \\"$controllers\\" | grep -qw memory; echo '+cpu +memory +pids' > /sys/fs/cgroup/cgroup.subtree_control; mkdir -p "+quote(group)+"; printf '25000 100000' > "+quote(group+'/cpu.max')+"; printf '1073741824' > "+quote(group+'/memory.max')+"; printf '0' > "+quote(group+'/memory.swap.max')+"; printf '128' > "+quote(group+'/pids.max');
+  return "set -eu; test -f /sys/fs/cgroup/cgroup.controllers; controllers=$(cat /sys/fs/cgroup/cgroup.controllers); echo \\"$controllers\\" | grep -qw cpu; echo \\"$controllers\\" | grep -qw memory; echo '+cpu +memory' > /sys/fs/cgroup/cgroup.subtree_control; mkdir -p /sys/fs/cgroup/shipit-tenants; echo '+cpu +memory' > /sys/fs/cgroup/shipit-tenants/cgroup.subtree_control; mkdir -p "+quote(group)+"; printf '25000 100000' > "+quote(group+'/cpu.max')+"; printf '1073741824' > "+quote(group+'/memory.max')+"; printf '0' > "+quote(group+'/memory.swap.max')+"; printf '128' > "+quote(group+'/pids.max');
 };
 const cleanupTenantCgroup=(projectId:string)=>{
   const group=tenantCgroup(projectId);
@@ -59,6 +59,7 @@ export class RuntimeManager {
   private locks=new Map<string,Promise<RuntimeAppRow>>();
   private allocationChain:Promise<void>=Promise.resolve();
   private buildRunning=false;
+  private reservations=new Map<number,Set<number>>();
   private reaper:ReturnType<typeof setInterval>|null=null;
   constructor(private config:Config,private db:Database,private store:PlatformStore){
     this.daytona=config.runtimeProvider==='daytona'?new DaytonaClient(config):null;
@@ -123,12 +124,14 @@ export class RuntimeManager {
       const shards=await this.store.listShards();
       for(const shard of shards){
         const apps=await this.store.listRuntimeAppsBySlot(shard.slot);
-        if(apps.length>=this.maxTenantsPerShard())continue;
-        const current=await this.ensureShardCapacity(shard,apps.length+1);
-        const used=new Set(apps.map(a=>a.port));
+        const reserved=this.reservations.get(shard.slot)??new Set<number>();
+        if(apps.length+reserved.size>=this.maxTenantsPerShard())continue;
+        const current=await this.ensureShardCapacity(shard,apps.length+reserved.size+1);
+        const used=new Set([...apps.map(a=>a.port),...reserved]);
         let port=31000+current.slot*100;
         while(used.has(port)&&port<31100+current.slot*100)port++;
         if(port>=31100+current.slot*100)continue;
+        reserved.add(port);this.reservations.set(shard.slot,reserved);
         return {shard:current,port};
       }
       const occupied=new Set(shards.map(s=>s.slot));
@@ -142,7 +145,8 @@ export class RuntimeManager {
         : {id:'mock-runtime-'+slot+'-'+randomUUID(),state:'started'};
       const shard:RuntimeShardRow={slot,sandboxId:sandbox.id,status:'started',cpu,memoryGb:memory,createdAt,updatedAt:createdAt,lastActiveAt:createdAt};
       await this.store.saveShard(shard);
-      return {shard,port:31000+slot*100};
+      const port=31000+slot*100;this.reservations.set(slot,new Set([port]));
+      return {shard,port};
     });
   }
   async createApp(userId:string,name:string,description:string|null,files?:ProjectFile[]){
@@ -184,9 +188,10 @@ export class RuntimeManager {
       previewBaseUrl:null,previewTokenEncrypted:null,rootPath,status:'starting',
       lastRequestAt:ts,createdAt:old?.createdAt??ts,updatedAt:ts
     };
-    await this.store.saveRuntimeApp(row);
-    if(!this.daytona){row.status='running';row.updatedAt=isoNow();await this.store.saveRuntimeApp(row);return row;}
     try{
+      await this.store.saveRuntimeApp(row);
+      this.releaseReservation(shard.slot,port);
+      if(!this.daytona){row.status='running';row.updatedAt=isoNow();await this.store.saveRuntimeApp(row);return row;}
       await this.writeFiles(shard.sandboxId,rootPath,files);
       const preflightCommand='command -v bwrap && bwrap --unshare-user --unshare-pid --ro-bind /usr /usr --proc /proc true && sh -c '+quote(prepareTenantCgroup(projectId));
       const check=await this.daytona.execute(shard.sandboxId,preflightCommand,'workspace',15);
@@ -198,7 +203,7 @@ export class RuntimeManager {
       const installed=await this.daytona.execute(shard.sandboxId,install,'workspace',600);
       if(installed.exitCode!==0)throw new Error('Dependency installation failed: '+installed.result.slice(-1600));
       const startCommand=scripts.start?'npm run start':scripts.dev?'npm run dev -- --host 0.0.0.0 --port '+port:'node server.js';
-      const isolated='echo $ > '+tenantCgroup(projectId)+'/cgroup.procs; exec '+bwrap(rootPath,port,startCommand);
+      const isolated='echo $ > '+quote(tenantCgroup(projectId)+'/cgroup.procs')+'; exec '+bwrap(rootPath,port,startCommand);
       const launch='mkdir -p '+quote(rootPath+'/.shipit')+' && nohup sh -c '+quote(isolated)+' > '+quote(rootPath+'/.shipit/app.log')+' 2>&1 < /dev/null & echo $!';
       const started=await this.daytona.execute(shard.sandboxId,launch,'workspace',15);
       if(started.exitCode!==0)throw new Error('Application process failed to launch: '+started.result);
@@ -209,6 +214,7 @@ export class RuntimeManager {
       await this.store.saveRuntimeApp(row);
       return row;
     }catch(e){
+      this.releaseReservation(shard.slot,port);
       row.status='error';row.updatedAt=isoNow();await this.store.saveRuntimeApp(row);
       await this.releaseEmptyShard(shard.slot).catch(()=>{});
       throw e;
@@ -226,6 +232,9 @@ export class RuntimeManager {
       const uploaded=await this.daytona.execute(sandboxId,cmd,'workspace',20);
       if(uploaded.exitCode!==0)throw new Error('Could not write project file '+f.path);
     }
+  }
+  private releaseReservation(slot:number,port:number):void{
+    const reserved=this.reservations.get(slot);if(!reserved)return;reserved.delete(port);if(reserved.size===0)this.reservations.delete(slot);
   }
   private async releaseEmptyShard(slot:number):Promise<void>{
     const apps=await this.store.listRuntimeAppsBySlot(slot);
