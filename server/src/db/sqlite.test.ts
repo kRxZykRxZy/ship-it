@@ -51,4 +51,16 @@ describe('sqlite CRUD', () => {
     expect(await db.findUserById('u1')).toBeNull();
     expect(await db.listProjects('u1')).toHaveLength(0);
   });
+
+  it('stores and reads back revisions with operations', async () => {
+    await db.createUser({ id: 'u-rev', email: 'r@b.co', name: null, avatarUrl: null, authProvider: 'mock', providerUserId: 'rev-p' });
+    const p = await db.createProject({ id: 'pr-rev', userId: 'u-rev', name: 'R', description: null, stack: 'vite-react-supabase' });
+    await db.addMessage({ id: 'msg1', projectId: p.id, role: 'user', content: 'hi', tokens: 0 });
+    await db.addRevision({ id: 'rev1', projectId: p.id, messageId: 'msg1', commitSha: null, operations: { files: [{ op: 'create', path: 'src/a.ts', content: 'x' }], dependencies: [] } });
+    const revs = await db.listRevisions(p.id);
+    expect(revs).toHaveLength(1);
+    const ops = JSON.parse(revs[0].operationsJson!);
+    expect(ops.files[0].path).toBe('src/a.ts');
+    expect(revs[0].commitSha).toBeNull();
+  });
 });

@@ -154,6 +154,26 @@ export interface Database {
   ): Promise<void>;
   countProjects(userId: string): Promise<number>;
 
+  // messages
+  addMessage(data: {
+    id: string;
+    projectId: string;
+    role: string;
+    content: string;
+    tokens: number;
+  }): Promise<void>;
+  listMessages(projectId: string): Promise<MessageRow[]>;
+
+  // revisions
+  addRevision(data: {
+    id: string;
+    projectId: string;
+    messageId: string | null;
+    commitSha: string | null;
+    operations: unknown;
+  }): Promise<void>;
+  listRevisions(projectId: string): Promise<RevisionRow[]>;
+
   // usage
   getUsage(userId: string, month: string): Promise<UsageRow>;
   addCreditsUsed(userId: string, month: string, credits: number, tokens: number): Promise<UsageRow>;

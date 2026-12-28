@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { createApp, AppDeps } from './app.js';
 import { loadConfig, ConfigError } from './config.js';
 import { createProviders } from './providers/registry.js';
+import { previewPage } from './preview/previewPage.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const clientDist = () => join(__dirname, '..', '..', 'client', 'dist');
@@ -168,7 +169,14 @@ async function main() {
           }
         });
       } else {
-        const response = serveFile!((url.split('?')[0]));
+        const pathname = url.split('?')[0];
+        const host = (req.headers.host || '').toLowerCase();
+        const previewHost = new URL(config.previewOrigin).host;
+        if (pathname.startsWith('/preview') || host === previewHost) {
+          writeResponse(res, servePreview(config));
+          return;
+        }
+        const response = serveFile!(pathname);
         writeResponse(res, response);
       }
     } catch (e) {
@@ -189,12 +197,7 @@ async function main() {
   if (config.nodeEnv === 'development') {
     const url = new URL(config.previewOrigin);
     const previewServer = http.createServer((_req, res) => {
-      res.writeHead(200, {
-        'content-type': 'text/html; charset=utf-8',
-        'x-content-type-options': 'nosniff',
-        'cache-control': 'no-store',
-      });
-      res.end(previewIndexHtml());
+      writeResponse(res, servePreview(config));
     });
     previewServer.listen(Number(url.port) || 3001, () => {
       console.log(`  Preview origin serving at ${config.previewOrigin} (same process)`);
@@ -215,9 +218,13 @@ main().catch((e) => {
   process.exit(1);
 });
 
-function previewIndexHtml(): string {
-  return `<!doctype html><html><head><meta charset="utf-8"><title>Live preview</title>
-<style>body{font-family:system-ui;display:grid;place-items:center;min-height:100vh;margin:0;background:#0b1220;color:#cbd5e1}
-.box{text-align:center}p{color:#7c8aa5;max-width:30ch}</style></head>
-<body><div class="box"><h1>Live preview</h1><p>Built in the browser on a separate origin — no Ship It cookies or tokens.</p></div></body></html>`;
+function servePreview(config: import('./config.js').Config): Response {
+  return new Response(previewPage(config.appUrl, config.previewOrigin), {
+    status: 200,
+    headers: {
+      'content-type': 'text/html; charset=utf-8',
+      'x-content-type-options': 'nosniff',
+      'cache-control': 'no-store',
+    },
+  });
 }

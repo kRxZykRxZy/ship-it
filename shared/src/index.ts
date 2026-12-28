@@ -6,3 +6,4 @@ export * from './roles.js';
 export * from './constants.js';
 export * from './credits.js';
 export * from './connections.js';
+export * from './files.js';

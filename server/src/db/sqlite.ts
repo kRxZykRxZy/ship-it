@@ -340,7 +340,7 @@ export class SqliteDatabase implements Database {
     const rows = this.db
       .prepare('SELECT * FROM revisions WHERE project_id=? ORDER BY created_at DESC')
       .all(projectId) as unknown[];
-    return rows.map((r) => row<RevisionRow>(r));
+    return rows.map(mapRevision);
   }
 
   // ----- deployments -----
@@ -510,5 +510,17 @@ function mapUsage(r: unknown): UsageRow {
     creditsUsed: Number(x.credits_used),
     platformTokens: Number(x.platform_tokens),
     updatedAt: String(x.updated_at),
+  };
+}
+
+function mapRevision(r: unknown): RevisionRow {
+  const x = r as Record<string, unknown>;
+  return {
+    id: String(x.id),
+    projectId: String(x.project_id),
+    messageId: (x.message_id as string) ?? null,
+    commitSha: (x.commit_sha as string) ?? null,
+    operationsJson: (x.operations_json as string) ?? null,
+    createdAt: String(x.created_at),
   };
 }

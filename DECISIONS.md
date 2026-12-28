@@ -84,6 +84,39 @@ phase. Everything here is a deliberate, reversible choice.
     `vite@8` (breaking), deferred.
 - Removed the unused `@hono/node-server` dependency.
 
+## Phase 2 — projects, generation and preview
+
+- **Template** `templates/vite-react-supabase/`: Vite + React + TS + Tailwind +
+  `@supabase/supabase-js`, auth-ready, with a README explaining how to run and
+  deploy without Ship It. RLS + policies in `supabase/migrations/0001_init.sql`.
+- **StackTemplate** scaffolding (`server/src/stacks/vite-react-supabase.ts`)
+  reads the template dir into a project’s virtual FS; project name is
+  slugified into `package.json` and the title.
+- **Structured file ops** (`shared/src/files.ts`): `create`/`replace`/`delete`
+  validated against the write allowlist (only `src/`, `public/`, `index.html`,
+  `supabase/migrations/`) and a pinned-version dependency allowlist. Workflows,
+  deploy config, Vite config and package scripts are hard-locked.
+- **Model output**: parsed from JSON via Zod (`lib/fileops-schema.ts`,
+  tolerates markdown fences / trailing JSON), validated, and feed-back-retried
+  up to 3× before surfacing the error to the user.
+- **AI provider**: a real OpenAI-compatible client (plain fetch, `stream:false`,
+  `redirect:'error'`, no redirect-following) and a deterministic mock that emits
+  valid file ops with no keys. Per-request routing: user’s own key first
+  (never spends credits), then platform AI on paying plans.
+- **Endpoints**: `POST /api/projects/:id/generate`, `GET …/source` (template +
+  applied revisions), `…/messages`, `…/revisions`. Each accepted change is a
+  revision; the prompt-message commit is done in the GitHub phase.
+- **Preview**: `server/src/preview/previewPage.ts` served on `PREVIEW_ORIGIN`
+  by the same process (`/preview` or preview-host, dev + prod). It bundles the
+  app in a Web Worker with **esbuild-wasm** (from esm.sh), resolves bare imports
+  to esm.sh, renders in a sandboxed iframe, and posts `ready`/`error` back.
+  The Ship It app only trusts messages whose origin equals the app origin, and
+  posts only to the preview origin. No cookies or tokens on the preview origin.
+- **Builder UI**: chat left, live preview right (on the separate origin), Code
+  and Changes tabs, Publish button (wire-up lands in the publishing phase).
+- Fixed a snake/camel mapper bug for revisions (same class as the earlier usage
+  bug) and added round-trip tests to lock it down.
+
 ## Not done yet (future phases)
 - GitHub App (Phase 3), Cloudflare/Netlify/Render adapters (Phase 4), Supabase
   connect + migrations (Phase 5), plans/Whop/limits (Phase 6), hardening +

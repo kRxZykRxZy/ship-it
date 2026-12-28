@@ -8,6 +8,7 @@
 import { HostingMode } from '../config.js';
 import { FileToWrite, RepoRef } from './github.js';
 
+export type { FileToWrite, RepoRef } from './github.js';
 export type DeployProvider = 'cloudflare' | 'netlify' | 'render';
 
 export const DEPLOY_PROVIDERS: DeployProvider[] = ['cloudflare', 'netlify', 'render'];
