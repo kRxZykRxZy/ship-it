@@ -12,7 +12,6 @@
     "gen": "node --experimental-strip-types src/dev/gen.ts"
   },
   "dependencies": {
-    "@hono/node-server": "^1.13.7",
     "@shipit/shared": "1.0.0",
     "@supabase/supabase-js": "^2.45.4",
     "hono": "^4.6.14",

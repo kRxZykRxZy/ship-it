@@ -65,6 +65,23 @@ phase. Everything here is a deliberate, reversible choice.
   CSRF, plan limits and production mock‑provider refusal (verified via a live
   `npm run dev` run and a `NODE_ENV=production` start).
 
+## Dependency / security note (Phase 1)
+
+- Upgraded `react-router-dom` to the patched **v7** line (open-redirect/ReDoS
+  advisories). Our routing uses the stable `Routes/Route/Outlet/Link/NavLink`
+  APIs, so the client still typechecks and builds.
+- Verified `npm audit`. Remaining findings are **dev/test‑only** or on inputs we
+  bound strictly, and are tracked here so they don't slip:
+  - `vitest`/`@vitest/mocker`/`tinypool` (test runner only, never shipped): a
+    fix requires the breaking `vitest@5`; upgrade once CI is in place.
+  - `vite`/`esbuild` dev‑server advisory (moderate): our dev server binds to
+    localhost and production serves pre‑built static assets, so it is not
+    reachable externally. Upgrade path: `vite@8` (breaking).
+  - `zod@3` DoS advisory (high): applies to oversized constrained collections;
+    we validate small, bounded payloads. Fix requires `zod@4` which removes
+    `z.string().url()`; we use that, so we stay on v3 and bound input sizes.
+- Removed the unused `@hono/node-server` dependency.
+
 ## Not done yet (future phases)
 - GitHub App (Phase 3), Cloudflare/Netlify/Render adapters (Phase 4), Supabase
   connect + migrations (Phase 5), plans/Whop/limits (Phase 6), hardening +
