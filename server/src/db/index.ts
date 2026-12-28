@@ -3,13 +3,9 @@
 import { Config } from '../config.js';
 import { Database } from './types.js';
 import { SqliteDatabase } from './sqlite.js';
+import { SupabaseDatabase } from './supabase.js';
 
 export function createDatabase(config: Config): Database {
-  if (config.dbDriver === 'supabase') {
-    // Implemented in the Supabase integration phase.
-    throw new Error(
-      'DB_DRIVER=supabase is not wired up yet in this phase. Use sqlite (mock) or wait for the Supabase phase.',
-    );
-  }
+  if (config.dbDriver === 'supabase') return new SupabaseDatabase(config);
   return new SqliteDatabase(config.sqlitePath);
 }
