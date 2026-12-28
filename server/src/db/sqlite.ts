@@ -343,6 +343,10 @@ export class SqliteDatabase implements Database {
     return rows.map(mapRevision);
   }
 
+  async setRevisionCommit(revisionId: string, commitSha: string): Promise<void> {
+    this.db.prepare('UPDATE revisions SET commit_sha=? WHERE id=?').run(commitSha, revisionId);
+  }
+
   // ----- deployments -----
   async addDeployment(data: {
     id: string;

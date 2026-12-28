@@ -170,6 +170,74 @@ describe('account deletion', () => {
   });
 });
 
+describe('zip download (self-hosting promise)', () => {
+  it('serves a valid ZIP of the project source', async () => {
+    await signInMock();
+    const create = await app.request('/api/projects', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie, origin: 'http://localhost:3000' },
+      body: JSON.stringify({ name: 'Zip App' }),
+    });
+    const { id } = (await create.json()).project;
+    const gen = await app.request(`/api/projects/${id}/generate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie, origin: 'http://localhost:3000' },
+      body: JSON.stringify({ prompt: 'a tiny app' }),
+    });
+    expect(gen.status).toBe(200);
+    const zip = await app.request(`/api/zip/${id}`, { headers: { cookie } });
+    expect(zip.status).toBe(200);
+    expect(zip.headers.get('content-type')).toContain('application/zip');
+    const bytes = new Uint8Array(await zip.arrayBuffer());
+    expect(bytes[0]).toBe(0x50);
+    expect(bytes[1]).toBe(0x4b);
+    expect(bytes[2]).toBe(0x03);
+    expect(bytes[3]).toBe(0x04);
+  });
+});
+
+describe('github commits + revert (Phase 3, mock)', () => {
+  it('commits each accepted change to a repo and records the sha', async () => {
+    await signInMock();
+    // Reset shared state so the fresh user can create a project.
+    await app.request('/api/account', { method: 'DELETE', headers: { cookie, origin: 'http://localhost:3000' } });
+    cookie = '';
+    await signInMock();
+
+    const create = await app.request('/api/projects', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie, origin: 'http://localhost:3000' },
+      body: JSON.stringify({ name: 'Commit App' }),
+    });
+    const { id } = (await create.json()).project;
+    await app.request(`/api/projects/${id}/generate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie, origin: 'http://localhost:3000' },
+      body: JSON.stringify({ prompt: 'build a tracker' }),
+    });
+
+    const commit = await app.request(`/api/projects/${id}/commit`, {
+      method: 'POST',
+      headers: { cookie, origin: 'http://localhost:3000' },
+    });
+    expect(commit.status).toBe(200);
+    const c = await commit.json();
+    expect(c.repo).toContain('commit-app');
+    expect(c.commits.length).toBeGreaterThanOrEqual(1);
+
+    const revs = (await (await app.request(`/api/projects/${id}/revisions`, { headers: { cookie } })).json()).revisions;
+    const committed = revs.find((r: any) => r.commitId);
+    expect(committed).toBeTruthy();
+
+    const revert = await app.request(`/api/projects/${id}/revisions/${committed.id}/revert`, {
+      method: 'POST',
+      headers: { cookie, origin: 'http://localhost:3000' },
+    });
+    expect(revert.status).toBe(200);
+    expect((await revert.json()).revertSha).toBeTruthy();
+  });
+});
+
 describe('config validation', () => {
   it('refuses to run mock providers in production', () => {
     expect(() =>

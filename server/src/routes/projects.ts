@@ -7,6 +7,7 @@ import { AppEnv, apiError, csrfMiddleware, requireUser, sendError } from '../mid
 import { resolvePlan } from '@shipit/shared';
 import { resolveAi, generateEdit } from '../services/generator.js';
 import { buildProjectSource } from '../services/project-source.js';
+import { commitProject, undoRevision } from '../services/commits.js';
 
 const createProjectSchema = z.object({
   name: z.string().min(1).max(80),
@@ -177,7 +178,7 @@ projectsRoutes.post('/:id/generate', async (c) => {
     projectId: project.id,
     messageId: replyMessage,
     commitSha: null, // committed in the GitHub phase
-    operations: { files: outcome.files, dependencies: outcome.dependencies },
+    operations: { files: outcome.files, dependencies: outcome.dependencies, prompt },
   });
 
   return c.json({
@@ -188,4 +189,29 @@ projectsRoutes.post('/:id/generate', async (c) => {
     aiKind: ai.kind,
     messageId: replyMessage,
   });
+});
+
+projectsRoutes.post('/:id/commit', async (c) => {
+  const cfg = c.get('config');
+  const providers = c.get('providers');
+  const user = c.get('user')!;
+  const project = await loadOwnProject(c);
+  if (!project) return notFound(c);
+  try {
+    const outcome = await commitProject(providers, cfg, user, project);
+    return c.json({ repo: outcome.repo, commits: outcome.commits, provisionedSha: outcome.provisionedSha });
+  } catch (e) {
+    return sendError(c, 502, apiError('PROVIDER_ERROR', (e as Error).message));
+  }
+});
+
+projectsRoutes.post('/:id/revisions/:revId/revert', async (c) => {
+  const cfg = c.get('config');
+  const providers = c.get('providers');
+  const user = c.get('user')!;
+  const project = await loadOwnProject(c);
+  if (!project) return notFound(c);
+  const { revertSha, repo } = await undoRevision(providers, cfg, user, project, c.req.param('revId') as string);
+  if (!revertSha) return sendError(c, 409, apiError('CONFLICT', 'This revision has not been committed yet, so it cannot be reverted.'));
+  return c.json({ revertSha, repo });
 });

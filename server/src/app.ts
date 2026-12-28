@@ -10,6 +10,7 @@ import { meRoutes } from './routes/me.js';
 import { connectionsRoutes } from './routes/connections.js';
 import { projectsRoutes } from './routes/projects.js';
 import { accountRoutes } from './routes/account.js';
+import { downloadRoutes } from './routes/download.js';
 import { publicPlan, PLANS } from '@shipit/shared';
 
 export interface AppDeps {
@@ -44,6 +45,7 @@ export function createApp(deps: AppDeps, frontend: FrontendHandler): Hono<AppEnv
   app.route('/api/connections', connectionsRoutes);
   app.route('/api/projects', projectsRoutes);
   app.route('/api/account', accountRoutes);
+  app.route('/api/zip', downloadRoutes);
 
   app.get('/api/health', (c) => c.json({ ok: true, app: deps.config.appName }));
 

@@ -173,6 +173,7 @@ export interface Database {
     operations: unknown;
   }): Promise<void>;
   listRevisions(projectId: string): Promise<RevisionRow[]>;
+  setRevisionCommit(revisionId: string, commitSha: string): Promise<void>;
 
   // usage
   getUsage(userId: string, month: string): Promise<UsageRow>;

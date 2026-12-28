@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { Send, ArrowLeft, Rocket, Loader2, FileCode2, History, GitCommit } from 'lucide-react';
+import { Send, ArrowLeft, Rocket, Loader2, FileCode2, History, GitCommit, Download } from 'lucide-react';
 import { useAuth } from '../lib/auth';
 import { api, getConfig } from '../api';
 
@@ -106,6 +106,28 @@ export default function Builder() {
     }
   };
 
+  const commitToGithub = async () => {
+    if (!id) return;
+    setBusy(true);
+    try {
+      const d = await api<{ repo: string; commits: { sha: string }[] }>(`/api/projects/${id}/commit`, { method: 'POST', body: {} });
+      setMessages((m) => [...m, { role: 'assistant', content: `Committed to ${d.repo} (${d.commits.length} change${d.commits.length === 1 ? '' : 's'}).` }]);
+      await loadMeta();
+    } catch (e: any) {
+      setMessages((m) => [...m, { role: 'assistant', content: '⚠ ' + (e?.message || 'Commit failed') }]);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const downloadZip = () => {
+    if (!id) return;
+    const a = document.createElement('a');
+    a.href = `/api/zip/${id}`;
+    a.download = 'source.zip';
+    a.click();
+  };
+
   const codeFiles = Object.entries(source).sort((a, b) => a[0].localeCompare(b[0]));
 
   return (
@@ -118,7 +140,13 @@ export default function Builder() {
             <div className="text-xs text-slate-400">Signed in as {user?.email || user?.name}</div>
           </div>
         </div>
-        <button className="btn-primary" title="Publish (Phase 4)"><Rocket className="h-4 w-4" /> Publish</button>
+        <div className="flex items-center gap-2">
+          <button className="btn-secondary" onClick={downloadZip} title="Download this project's source as a ZIP"><Download className="h-4 w-4" /> ZIP</button>
+          <button className="btn-secondary" onClick={commitToGithub} disabled={busy} title="Commit accepted changes to GitHub">
+            <GitCommit className="h-4 w-4" /> Commit
+          </button>
+          <button className="btn-primary" title="Publish (Phase 4)"><Rocket className="h-4 w-4" /> Publish</button>
+        </div>
       </div>
 
       <div className="relative grid flex-1 grid-cols-1 overflow-hidden md:grid-cols-2">

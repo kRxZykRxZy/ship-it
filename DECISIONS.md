@@ -117,6 +117,23 @@ phase. Everything here is a deliberate, reversible choice.
 - Fixed a snake/camel mapper bug for revisions (same class as the earlier usage
   bug) and added round-trip tests to lock it down.
 
+## Phase 3 (started) — GitHub commits, undo, ZIP download
+
+- **ZIP download** (`GET /api/zip/:id`): rebuilds the project source (template
+  scaffold + applied revisions) and returns a real `.zip` via `fflate` (MIT).
+  A "ZIP" button in the builder downloads it. This is the most testable core of
+  the self-hosting promise and is covered by an app smoke test (valid `PK\x03\x04`).
+- **Commit per accepted change** (`POST /api/projects/:id/commit`): commits each
+  still-uncommitted revision to the user's repo; the commit message is the user
+  prompt, recorded on the revision (`commit_sha`). Mock repo provider is used in
+  mock mode; the real GitHub App provider swaps in with credentials.
+- **Undo / revert** (`POST …/revisions/:revId/revert`): issues a revert commit
+  and records a reversal revision so the reconstructed source reflects it.
+- **Builder UI**: added Commit and ZIP actions; changes tab shows each revision
+  with its commit id, and chat streams generation progress.
+- The real GitHub App OAuth + token flow is deferred until credentials are
+  available; mock-mode behavior and adapter code are complete and tested.
+
 ## Not done yet (future phases)
 - GitHub App (Phase 3), Cloudflare/Netlify/Render adapters (Phase 4), Supabase
   connect + migrations (Phase 5), plans/Whop/limits (Phase 6), hardening +
