@@ -340,11 +340,7 @@ export class SqliteDatabase implements Database {
     const rows = this.db
       .prepare('SELECT * FROM revisions WHERE project_id=? ORDER BY created_at DESC')
       .all(projectId) as unknown[];
-    return rows.map(mapRevision);
-  }
-
-  async setRevisionCommit(revisionId: string, commitSha: string): Promise<void> {
-    this.db.prepare('UPDATE revisions SET commit_sha=? WHERE id=?').run(commitSha, revisionId);
+    return rows.map((r) => row<RevisionRow>(r));
   }
 
   // ----- deployments -----
@@ -411,13 +407,13 @@ export class SqliteDatabase implements Database {
 
   async getSubscription(userId: string): Promise<SubscriptionRow | null> {
     const r = this.db.prepare('SELECT * FROM subscriptions WHERE user_id=?').get(userId);
-    return r ? row<SubscriptionRow>(r) : null;
+    return r ? mapSubscription(r) : null;
   }
 
   // ----- webhook events -----
   async findWebhookEvent(provider: string, eventId: string): Promise<WebhookEventRow | null> {
     const r = this.db.prepare('SELECT * FROM webhook_events WHERE provider=? AND event_id=?').get(provider, eventId);
-    return r ? row<WebhookEventRow>(r) : null;
+    return r ? mapWebhookEvent(r) : null;
   }
   async insertWebhookEvent(data: {
     provider: string;
@@ -505,6 +501,16 @@ function mapMessage(r: unknown): MessageRow {
   };
 }
 
+function mapSubscription(r: unknown): SubscriptionRow {
+  const x = r as Record<string, unknown>;
+  return { id:String(x.id), userId:String(x.user_id), membershipId:(x.membership_id as string) ?? null, planId:String(x.plan_id), status:String(x.status), currentPeriodEnd:(x.current_period_end as string) ?? null, createdAt:String(x.created_at), updatedAt:String(x.updated_at) };
+}
+
+function mapWebhookEvent(r: unknown): WebhookEventRow {
+  const x = r as Record<string, unknown>;
+  return { id:String(x.id), provider:String(x.provider), eventId:String(x.event_id), eventType:String(x.event_type), handled:!!x.handled, rawJson:String(x.raw_json), createdAt:String(x.created_at) };
+}
+
 function mapUsage(r: unknown): UsageRow {
   const x = r as Record<string, unknown>;
   return {
@@ -514,17 +520,5 @@ function mapUsage(r: unknown): UsageRow {
     creditsUsed: Number(x.credits_used),
     platformTokens: Number(x.platform_tokens),
     updatedAt: String(x.updated_at),
-  };
-}
-
-function mapRevision(r: unknown): RevisionRow {
-  const x = r as Record<string, unknown>;
-  return {
-    id: String(x.id),
-    projectId: String(x.project_id),
-    messageId: (x.message_id as string) ?? null,
-    commitSha: (x.commit_sha as string) ?? null,
-    operationsJson: (x.operations_json as string) ?? null,
-    createdAt: String(x.created_at),
   };
 }

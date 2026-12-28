@@ -29,6 +29,9 @@ export type AiMode = (typeof AI_MODES)[number];
 export const BILLING_MODES = ['mock', 'whop'] as const;
 export type BillingMode = (typeof BILLING_MODES)[number];
 
+export const RUNTIME_MODES = ['mock', 'daytona'] as const;
+export type RuntimeMode = (typeof RUNTIME_MODES)[number];
+
 const boolStr = z
   .union([z.literal('true'), z.literal('false'), z.literal('1'), z.literal('0'), z.literal('')])
   .transform((v) => v === 'true' || v === '1');
@@ -54,6 +57,18 @@ export interface Config {
   supabaseConnectProvider: ConnectMode;
   aiProvider: AiMode;
   billingProvider: BillingMode;
+  runtimeProvider: RuntimeMode;
+  daytonaApiKey?: string;
+  daytonaApiBase: string;
+  daytonaToolboxBase: string;
+  daytonaTarget?: string;
+  daytonaImage?: string;
+  daytonaMaxSandboxes: number;
+  daytonaIdleMinutes: number;
+  daytonaRuntimeCpu: number;
+  daytonaRuntimeMemoryGb: number;
+  daytonaRuntimeDiskGb: number;
+  buildMinutesFree: number;
 
   // Our Supabase project (auth + our own data in production).
   supabaseUrl?: string;
@@ -147,7 +162,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const hostingProvider = (str(env.HOSTING_PROVIDER, 'mock') ?? 'mock') as HostingMode;
   const supabaseConnectProvider = (str(env.SUPABASE_CONNECT_PROVIDER, 'mock') ?? 'mock') as ConnectMode;
   const aiProvider = (str(env.AI_PROVIDER, 'mock') ?? 'mock') as AiMode;
-  const billingProvider = (str(env.BILLING_PROVIDER, 'mock') ?? 'mock') as BillingMode;
+  const billingProvider = (str(env.BILLING_PROVIDER, env.WHOP_API_KEY ? 'whop' : 'mock') ?? 'mock') as BillingMode;
+  const runtimeProvider = (str(env.RUNTIME_PROVIDER, nodeEnv === 'production' ? 'daytona' : 'mock') ?? 'mock') as RuntimeMode;
 
   if (!AUTH_MODES.includes(authProvider as never)) missing.push('AUTH_PROVIDER');
   if (!DB_DRIVERS.includes(dbDriver as never)) missing.push('DB_DRIVER');
@@ -156,6 +172,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (!CONNECT_MODES.includes(supabaseConnectProvider as never)) missing.push('SUPABASE_CONNECT_PROVIDER');
   if (!AI_MODES.includes(aiProvider as never)) missing.push('AI_PROVIDER');
   if (!BILLING_MODES.includes(billingProvider as never)) missing.push('BILLING_PROVIDER');
+  if (!RUNTIME_MODES.includes(runtimeProvider as never)) missing.push('RUNTIME_PROVIDER');
 
   // Session/encryption secrets are required in production but generated in
   // memory for development/test so mock mode boots with no `.env` at all.
@@ -204,17 +221,36 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   }
 
   if (billingProvider === 'whop') {
-    for (const k of ['WHOP_API_KEY', 'WHOP_ACCOUNT_ID', 'WHOP_WEBHOOK_SECRET']) {
+    for (const k of ['WHOP_API_KEY', 'WHOP_ACCOUNT_ID', 'WHOP_WEBHOOK_SECRET', 'WHOP_VARIANT_ID_PRO', 'WHOP_VARIANT_ID_STUDIO']) {
       if (!str(env[k])) missing.push(k);
     }
   }
+  if (runtimeProvider === 'daytona' && !str(env.DAYTONA_API_KEY)) missing.push('DAYTONA_API_KEY');
 
   if (missing.length > 0) {
     throw new ConfigError(missing);
   }
 
-  const whopApiBase = str(env.WHOP_API_BASE, 'https://sandbox-api.whop.com/api/v1')!;
-  const whopApiVersionDate = str(env.WHOP_API_VERSION_DATE, '2026-10-27-2')!;
+  const whopApiBase = str(env.WHOP_API_BASE, nodeEnv === 'production' ? 'https://api.whop.com/api/v1' : 'https://sandbox-api.whop.com/api/v1')!;
+  const whopApiVersionDate = str(env.WHOP_API_VERSION_DATE, '2026-08-14')!;
+  const whopHost = new URL(whopApiBase).hostname;
+  if (billingProvider === 'whop' && nodeEnv === 'production' && whopHost !== 'api.whop.com') missing.push('WHOP_API_BASE must point to https://api.whop.com in production');
+  if (billingProvider === 'whop' && nodeEnv !== 'production' && whopHost === 'api.whop.com') missing.push('WHOP_API_BASE must use Whop Sandbox outside production');
+  const daytonaApiBase = str(env.DAYTONA_API_BASE, 'https://app.daytona.io')!;
+  const daytonaToolboxBase = str(env.DAYTONA_TOOLBOX_BASE, 'https://proxy.app.daytona.io')!;
+  const daytonaMaxSandboxes = Number(str(env.DAYTONA_MAX_SANDBOXES, '3'));
+  const daytonaIdleMinutes = Number(str(env.DAYTONA_IDLE_MINUTES, '5'));
+  const daytonaRuntimeCpu = Number(str(env.DAYTONA_RUNTIME_CPU, '4'));
+  const daytonaRuntimeMemoryGb = Number(str(env.DAYTONA_RUNTIME_MEMORY_GB, '8'));
+  const daytonaRuntimeDiskGb = Number(str(env.DAYTONA_RUNTIME_DISK_GB, '10'));
+  const buildMinutesFree = Number(str(env.BUILD_MINUTES_FREE, '60'));
+  if (!Number.isInteger(daytonaMaxSandboxes) || daytonaMaxSandboxes < 1 || daytonaMaxSandboxes > 3) missing.push('DAYTONA_MAX_SANDBOXES (must be 1–3)');
+  if (!Number.isInteger(daytonaIdleMinutes) || daytonaIdleMinutes < 1 || daytonaIdleMinutes > 60) missing.push('DAYTONA_IDLE_MINUTES (must be 1–60)');
+  if (!Number.isFinite(daytonaRuntimeCpu) || daytonaRuntimeCpu < 1 || daytonaRuntimeCpu > 16) missing.push('DAYTONA_RUNTIME_CPU');
+  if (!Number.isFinite(daytonaRuntimeMemoryGb) || daytonaRuntimeMemoryGb < 2 || daytonaRuntimeMemoryGb > 64) missing.push('DAYTONA_RUNTIME_MEMORY_GB');
+  if (!Number.isFinite(daytonaRuntimeDiskGb) || daytonaRuntimeDiskGb < 3 || daytonaRuntimeDiskGb > 100) missing.push('DAYTONA_RUNTIME_DISK_GB');
+  if (!Number.isInteger(buildMinutesFree) || buildMinutesFree < 1 || buildMinutesFree > 1440) missing.push('BUILD_MINUTES_FREE');
+  if (missing.length > 0) throw new ConfigError(missing);
 
   // Production guard: no mock providers may be on in production.
   if (nodeEnv === 'production') {
@@ -226,6 +262,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       supabaseConnectProvider === 'mock' && 'SUPABASE_CONNECT_PROVIDER',
       aiProvider === 'mock' && 'AI_PROVIDER',
       billingProvider === 'mock' && 'BILLING_PROVIDER',
+      runtimeProvider === 'mock' && 'RUNTIME_PROVIDER',
     ].filter(Boolean) as string[];
     if (mocks.length > 0) {
       throw new ConfigError([`production mode forbids mock providers; set ${mocks.join(', ')}`]);
@@ -256,6 +293,18 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     supabaseConnectProvider,
     aiProvider,
     billingProvider,
+    runtimeProvider,
+    daytonaApiKey: str(env.DAYTONA_API_KEY),
+    daytonaApiBase,
+    daytonaToolboxBase,
+    daytonaTarget: str(env.DAYTONA_TARGET),
+    daytonaImage: str(env.DAYTONA_IMAGE),
+    daytonaMaxSandboxes,
+    daytonaIdleMinutes,
+    daytonaRuntimeCpu,
+    daytonaRuntimeMemoryGb,
+    daytonaRuntimeDiskGb,
+    buildMinutesFree,
     supabaseUrl,
     supabasePublishableKey,
     supabaseSecretKey,
