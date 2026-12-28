@@ -25,6 +25,8 @@ projectsRoutes.use('*', csrfMiddleware, requireUser);
 projectsRoutes.get('/', async (c) => {
   const user = c.get('user')!;
   const rows = await c.get('db').listProjects(user.id);
+  const runtimeApps = await c.get('providers').runtime.listApps(user.id);
+  const runtimeById = new Map(runtimeApps.map((app) => [app.id, app]));
   return c.json({
     projects: rows.map((p) => ({
       id: p.id,
@@ -34,6 +36,8 @@ projectsRoutes.get('/', async (c) => {
       status: p.status,
       repo: p.repoOwner && p.repoName ? `${p.repoOwner}/${p.repoName}` : null,
       createdAt: p.createdAt,
+      runtimeStatus: runtimeById.get(p.id)?.status ?? 'stopped',
+      appUrl: runtimeById.get(p.id)?.url ?? null,
     })),
   });
 });
@@ -71,6 +75,8 @@ projectsRoutes.post('/', async (c) => {
     description,
     stack: 'vite-react-supabase',
   });
+  const source = await buildProjectSource(c.get('providers'), project);
+  await c.get('providers').runtime.saveProjectFiles(user.id, project.id, Object.entries(source.files).map(([path, content]) => ({ path, content })));
   return c.json({ project });
 });
 
@@ -113,7 +119,10 @@ projectsRoutes.get('/:id/source', async (c) => {
   const providers = c.get('providers');
   const project = await loadOwnProject(c);
   if (!project) return notFound(c);
+  const stored = await providers.platformStore.listProjectFiles(project.id);
+  if (stored.length) return c.json({ files: Object.fromEntries(stored.map((f) => [f.path, f.content])) });
   const { files } = await buildProjectSource(providers, project);
+  await providers.runtime.saveProjectFiles(project.userId, project.id, Object.entries(files).map(([path, content]) => ({ path, content })));
   return c.json({ files });
 });
 
@@ -179,7 +188,9 @@ projectsRoutes.post('/:id/generate', async (c) => {
     messageId: replyMessage,
     commitSha: null, // committed in the GitHub phase
     operations: { files: outcome.files, dependencies: outcome.dependencies, prompt },
-  });
+  })
+  const updatedSource = await buildProjectSource(providers, project);
+  await providers.runtime.saveProjectFiles(user.id, project.id, Object.entries(updatedSource.files).map(([path, content]) => ({ path, content })));;
 
   return c.json({
     summary: outcome.summary,
